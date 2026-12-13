@@ -5,13 +5,13 @@ use ratatui::{
     layout::{Constraint, Layout, Margin, Rect},
     style::{Color, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Paragraph, Widget, Wrap},
+    widgets::{Block, Borders, Padding, Paragraph, Widget, Wrap},
 };
 
 use crate::chat::{HISTORY_LIMIT, Message};
 
 const DRAFT_LIMIT: usize = 1024;
-const ACCENT: Style = Style::new().fg(Color::LightCyan);
+const ACCENT: Style = Style::new().fg(Color::LightMagenta);
 const MUTED: Style = Style::new().fg(Color::Gray);
 const BORDER: Style = Style::new().fg(Color::DarkGray);
 
@@ -156,6 +156,7 @@ impl ChatView {
                 let code = match color {
                     Color::DarkGray => 90,
                     Color::Gray => 37,
+                    Color::LightMagenta => 95,
                     Color::LightCyan => 96,
                     Color::LightYellow => 93,
                     _ => 39,
@@ -199,7 +200,7 @@ impl ChatView {
         let (name, style) = if message.sender == self.username {
             ("You", ACCENT)
         } else {
-            (message.sender.as_str(), Style::default())
+            (message.sender.as_str(), Style::new().fg(Color::LightCyan))
         };
         Line::from(vec![
             Span::styled(name, style),
@@ -230,28 +231,29 @@ impl ChatView {
             Some(partner) => format!(" Chat with {partner} "),
             None => String::from(" Conversation "),
         };
-        let border = panel().title(title);
-        let inner = border.inner(area);
+        let inner = history_area(area);
+        Line::styled(title, Style::new().fg(Color::LightCyan)).render(area, frame);
         let paragraph = self.history();
         let latest = paragraph
             .line_count(inner.width)
             .saturating_sub(inner.height as usize);
         let first = self.first_row.unwrap_or(latest).min(latest);
-        border
-            .title_bottom(if first < latest {
-                " Reading history "
-            } else {
-                ""
-            })
-            .render(area, frame);
+        if first < latest {
+            Line::styled(" Reading history ", ACCENT)
+                .render(Rect::new(area.x, inner.bottom(), area.width, 1), frame);
+        }
         paragraph.scroll((first as u16, 0)).render(inner, frame);
         self.first_row = (first < latest).then_some(first);
     }
 
     fn draw_input(&self, area: Rect, frame: &mut Buffer) -> (u16, u16) {
-        let block = panel().border_style(ACCENT).title(" Message ");
+        let block = Block::new()
+            .borders(Borders::TOP | Borders::BOTTOM)
+            .border_style(BORDER)
+            .padding(Padding::new(3, 1, 0, 0));
         let inner = block.inner(area);
         block.render(area, frame);
+        frame.set_string(area.x, inner.y, " ❯ ", ACCENT);
         let before_cursor = &self.draft[..self.cursor];
         let span = Span::raw(before_cursor);
         let mut column = span.width();
@@ -270,7 +272,15 @@ impl ChatView {
     fn draw_footer(&self, area: Rect, frame: &mut Buffer) {
         let line = match self.notice {
             Some(notice) => Line::styled(notice, Style::new().fg(Color::LightYellow)),
-            None => Line::styled("Enter send   PgUp/PgDn history   Ctrl+C quit", MUTED),
+            None if area.width < 44 => Line::styled("Enter send ^C quit", MUTED),
+            None => Line::from(vec![
+                Span::styled("Enter", ACCENT),
+                Span::styled(" send   ", MUTED),
+                Span::styled("PgUp/PgDn", ACCENT),
+                Span::styled(" history   ", MUTED),
+                Span::styled("Ctrl+C", ACCENT),
+                Span::styled(" quit", MUTED),
+            ]),
         };
         line.render(area, frame);
     }
@@ -280,7 +290,7 @@ impl ChatView {
             return;
         }
         let [_, history, _, _] = self.layout();
-        let inner = panel().inner(history);
+        let inner = history_area(history);
         let latest = self
             .history()
             .line_count(inner.width)
@@ -320,10 +330,11 @@ impl ChatView {
     }
 }
 
-fn panel() -> Block<'static> {
-    Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(BORDER)
+fn history_area(area: Rect) -> Rect {
+    area.inner(Margin {
+        horizontal: 1,
+        vertical: 1,
+    })
 }
 
 fn wrapped(lines: Vec<Line<'_>>) -> Paragraph<'_> {
@@ -368,6 +379,7 @@ mod tests {
         let screen = String::from_utf8(view.render()).unwrap();
         assert!(screen.contains("Chat with bob"));
         assert!(screen.contains("ok"));
-        assert!(screen.ends_with("\x1b[8;4H\x1b[?25h"));
+        assert!(screen.contains("❯"));
+        assert!(screen.ends_with("\x1b[8;6H\x1b[?25h"));
     }
 }

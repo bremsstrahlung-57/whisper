@@ -164,9 +164,9 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
         exit_requested: false,
     };
     let options = [
-        choice("h", "Host", "Start a private chat and share an invitation"),
-        choice("o", "Join", "Paste an invitation or show your public key"),
-        choice("s", "Settings", "Set the default port and SSH key"),
+        choice("h", "Host", "Start a private chat"),
+        choice("o", "Join", "Use an invitation"),
+        choice("s", "Settings", "Port and SSH key"),
         choice("q", "Quit", "Close Whisper"),
     ];
     while !launcher.exit_requested {

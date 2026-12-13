@@ -2,27 +2,26 @@ use std::{env, fmt::Write};
 
 use ratatui::{
     buffer::Buffer,
-    layout::{Alignment, Margin, Rect},
+    layout::{Alignment, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Paragraph, Widget, Wrap},
+    widgets::{Block, Borders, Paragraph, Widget, Wrap},
 };
 
-const CANVAS: Color = Color::Rgb(13, 19, 23);
-const PANEL: Color = Color::Rgb(21, 31, 36);
-const SELECTED: Color = Color::Rgb(32, 66, 61);
-const EDGE: Color = Color::Rgb(99, 122, 128);
-const INK: Color = Color::Rgb(231, 240, 240);
-const MUTED: Color = Color::Rgb(168, 188, 192);
-const ACCENT: Color = Color::Rgb(150, 231, 208);
+const CANVAS: Color = Color::Rgb(20, 20, 28);
+const PANEL: Color = Color::Rgb(33, 33, 46);
+const SELECTED: Color = Color::Rgb(49, 45, 72);
+const INK: Color = Color::Rgb(231, 230, 242);
+const MUTED: Color = Color::Rgb(170, 169, 191);
+const ACCENT: Color = Color::Rgb(190, 176, 255);
 const WARNING: Color = Color::Rgb(255, 200, 151);
 
 const WORDMARK: [&str; 5] = [
-    "#   #  #   #  #####   ####  ####   #####  #### ",
-    "#   #  #   #    #    #      #   #  #      #   #",
-    "# # #  #####    #     ###   ####   ####   #### ",
-    "## ##  #   #    #        #  #      #      #  # ",
-    "#   #  #   #  #####  ####   #      #####  #   #",
+    "██    ██ ██  ██ ██████ ▄█████ █████▄ ██████ █████▄",
+    "██    ██ ██  ██   ██   ██     ██  ██ ██     ██  ██",
+    "██ ██ ██ ██████   ██   ▀████▄ █████▀ █████  █████▀",
+    "██▟██▙██ ██  ██   ██       ██ ██     ██     ██ ▀█▄",
+    "▀██▀▀██▀ ██  ██ ██████ █████▀ ██     ██████ ██  ██",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -125,36 +124,27 @@ fn render_page(frame: &mut Buffer, page: &Page<'_>) -> Option<(u16, u16)> {
         return None;
     }
 
-    let window = centered(
+    let home = page.kind == Kind::Home;
+    let mut body = centered(
         area,
-        area.width.saturating_sub(4).min(88),
-        area.height.saturating_sub(2).min(30),
+        (area.width - 4).min(if home { 54 } else { 80 }),
+        (area.height - 2).min(if home { 17 } else { 28 }),
     );
-    let label = if page.kind == Kind::Home {
-        "  Home  "
-    } else {
-        "  WHISPER  "
-    };
-    let panel = Block::bordered()
-        .title(Span::styled(label, strong(ACCENT)))
-        .style(Style::new().fg(INK).bg(PANEL))
-        .border_style(Style::new().fg(EDGE));
-    let content = panel.inner(window).inner(Margin {
-        horizontal: if area.width >= 36 { 3 } else { 1 },
-        vertical: 0,
-    });
-    panel.render(window, frame);
-
-    let mut body = content;
     let footer = match page.kind {
-        Kind::Home if body.width < 38 => "↑↓  Enter Open  q Quit",
+        Kind::Home if body.width < 35 => "↑↓  Enter Open",
         Kind::Menu if body.width < 40 => "↑↓  Enter Open  Esc Back",
-        Kind::Home => "↑ ↓  Move     Enter  Open     q  Quit",
+        Kind::Home => "↑↓  Move     Enter  Open     q  Quit",
         Kind::Menu => "↑ ↓  Move     Enter  Open     Esc  Back",
         Kind::Form => "Enter  Confirm     Esc  Back",
         Kind::Info => "Enter / Esc  Back",
     };
-    let footer = paragraph(footer).style(Style::new().fg(MUTED));
+    let footer = paragraph(footer)
+        .alignment(if home {
+            Alignment::Center
+        } else {
+            Alignment::Left
+        })
+        .style(Style::new().fg(MUTED));
     let footer_height = rows_for(&footer, body.width).min(2).min(body.height);
     body.height -= footer_height;
     footer.render(
@@ -171,7 +161,7 @@ fn render_page(frame: &mut Buffer, page: &Page<'_>) -> Option<(u16, u16)> {
         notice.render(Rect::new(body.x, body.bottom(), body.width, lines), frame);
     }
 
-    if page.kind == Kind::Home {
+    if home {
         draw_home(frame, page, body);
         return None;
     }
@@ -179,7 +169,7 @@ fn render_page(frame: &mut Buffer, page: &Page<'_>) -> Option<(u16, u16)> {
 }
 
 fn draw_home(frame: &mut Buffer, page: &Page<'_>, mut body: Rect) {
-    let tall = body.height >= 14 && body.width >= WORDMARK[0].len() as u16;
+    let tall = body.height >= 11 && body.width >= Line::raw(WORDMARK[0]).width() as u16;
     let mark_height = if tall { WORDMARK.len() as u16 } else { 1 };
     let description = paragraph(page.description)
         .alignment(Alignment::Center)
@@ -190,16 +180,10 @@ fn draw_home(frame: &mut Buffer, page: &Page<'_>, mut body: Rect) {
         0
     };
     let menu_height = page.choices.len().min(u16::MAX as usize) as u16;
-    let airy = body.height >= mark_height + description_height + menu_height.saturating_mul(2) + 2;
-    let menu_height = if airy {
-        menu_height.saturating_mul(2)
-    } else {
-        menu_height
-    };
-    let gap = u16::from(airy);
-    let required = mark_height + description_height + gap + menu_height;
-    let top = body.height.saturating_sub(required) / 2;
-    take_rows(&mut body, top);
+    let space = body
+        .height
+        .saturating_sub(mark_height + description_height + menu_height);
+    let gap = (space / 2).min(2);
 
     let mark_area = take_rows(&mut body, mark_height);
     if tall {
@@ -215,17 +199,25 @@ fn draw_home(frame: &mut Buffer, page: &Page<'_>, mut body: Rect) {
             .centered()
             .render(mark_area, frame);
     }
+    if space >= 5 {
+        take_rows(&mut body, 1);
+    }
     description.render(take_rows(&mut body, description_height), frame);
     take_rows(&mut body, gap);
-    let area = take_rows(&mut body, menu_height);
-    draw_choices(frame, page, centered(area, area.width.min(54), area.height));
+    draw_choices(frame, page, take_rows(&mut body, menu_height));
 }
 
 fn draw_body(frame: &mut Buffer, page: &Page<'_>, mut area: Rect) -> Option<(u16, u16)> {
     if area.height >= 12 {
         take_rows(&mut area, 1);
     }
-    Line::styled(page.title, strong(ACCENT)).render(take_rows(&mut area, 1), frame);
+    let title = take_rows(&mut area, 1);
+    let mut heading = vec![];
+    if Line::raw(page.title).width() + 11 <= title.width as usize {
+        heading.push(Span::styled("Whisper  / ", Style::new().fg(MUTED)));
+    }
+    heading.push(Span::styled(page.title, strong(ACCENT)));
+    Line::from(heading).render(title, frame);
 
     let choice_count = page.choices.len().min(u16::MAX as usize) as u16;
     let minimum = if page.field.is_some() {
@@ -282,19 +274,22 @@ fn draw_choices(frame: &mut Buffer, page: &Page<'_>, mut area: Rect) {
         if selected {
             frame.set_style(row, Style::new().bg(SELECTED));
         }
-        let marker = if selected { " > " } else { "   " };
-        let mut label = vec![Span::styled(marker, strong(ACCENT))];
-        if !choice.key.is_empty() {
-            label.push(Span::styled(
-                format!("[{}]  ", choice.key),
-                Style::new().fg(MUTED),
-            ));
+        let marker = if selected { " ▸ " } else { "   " };
+        let style = if selected {
+            strong(ACCENT)
+        } else {
+            Style::new().fg(INK)
+        };
+        let label = Line::from(vec![
+            Span::styled(marker, style),
+            Span::styled(choice.label, style),
+        ]);
+        if page.kind == Kind::Home && row.width >= 40 {
+            Line::styled(choice.detail, Style::new().fg(MUTED))
+                .render(Rect::new(row.x + 14, row.y, row.width - 18, 1), frame);
         }
-        label.push(Span::styled(
-            choice.label,
-            strong(if selected { ACCENT } else { INK }),
-        ));
-        Line::from(label).render(Rect::new(row.x, row.y, row.width, 1), frame);
+        label.render(Rect::new(row.x, row.y, row.width - 4, 1), frame);
+        Line::styled(choice.key, style).render(Rect::new(row.right() - 3, row.y, 3, 1), frame);
         if row_height == 2 && row.width > 7 {
             Line::styled(choice.detail, Style::new().fg(MUTED))
                 .render(Rect::new(row.x + 3, row.y + 1, row.width - 3, 1), frame);
@@ -306,9 +301,12 @@ fn draw_field(frame: &mut Buffer, field: &Field<'_>, area: Rect) -> Option<(u16,
     if area.height < 3 || area.width < 3 {
         return None;
     }
-    let input = Block::bordered()
-        .title(Span::styled(format!(" {} ", field.label), strong(ACCENT)))
-        .border_style(Style::new().fg(EDGE));
+    let input = Block::new()
+        .borders(Borders::LEFT)
+        .padding(ratatui::widgets::Padding::new(2, 1, 0, 1))
+        .title(Span::styled(format!("  {}", field.label), strong(ACCENT)))
+        .style(Style::new().bg(PANEL))
+        .border_style(strong(ACCENT));
     let inner = input.inner(area);
     input.render(area, frame);
 
@@ -403,7 +401,7 @@ mod tests {
                 detail: "Start a server",
             },
             Choice {
-                key: "j",
+                key: "o",
                 label: "Join",
                 detail: "Connect to a server",
             },
@@ -431,8 +429,12 @@ mod tests {
         let mut frame = Buffer::empty(Rect::new(0, 0, 96, 26));
         assert_eq!(render_page(&mut frame, &page), None);
         let screen = lines(&frame).join("\n");
-        assert!(screen.contains(WORDMARK[0]));
-        assert!(screen.contains("> [j]  Join"));
+        for row in WORDMARK {
+            assert!(screen.contains(row));
+        }
+        let selected = screen.lines().find(|line| line.contains("▸ Join")).unwrap();
+        assert!(selected.contains("Connect to a server"));
+        assert!(selected.trim_end().ends_with('o'));
         assert!(screen.contains("Settings"));
         assert!(screen.contains("Enter  Open"));
 
@@ -440,7 +442,7 @@ mod tests {
         render_page(&mut frame, &page);
         let screen = lines(&frame).join("\n");
         assert!(screen.contains("W H I S P E R"));
-        assert!(screen.contains("> [j]  Join"));
+        assert!(screen.contains("▸ Join"));
         assert!(screen.contains("Quit"));
     }
 
